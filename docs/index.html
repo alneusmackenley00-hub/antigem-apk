@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Attc Code — Ubuntu and AI coding agents on Android</title>
+<meta name="description" content="Attc Code boots a real Ubuntu 24.04 arm64 terminal on Android and runs opencode, Claude Code, Codex, Kimi and Antigravity. No root. Optional offline 'Hey Attc' voice wake word.">
+<meta property="og:title" content="Attc Code">
+<meta property="og:description" content="A real Ubuntu terminal and five AI coding agents in your pocket. No root.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="assets/og.png">
+<meta name="theme-color" content="#060a0f">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="nav">
+  <a class="brand" href="#top">
+    <img src="assets/logo.svg" alt="" width="34" height="34">
+    <span>Attc Code</span>
+  </a>
+  <nav>
+    <a href="#features">Features</a>
+    <a href="#architecture">Architecture</a>
+    <a href="#voice">Voice</a>
+    <a href="#screens">Screens</a>
+    <a href="#install">Install</a>
+    <a href="#faq">FAQ</a>
+    <a class="gh" href="https://github.com/Attc-Config-Technician/Attc-Code">GitHub ↗</a>
+  </nav>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <div class="hero-copy">
+      <p class="eyebrow">Android 8+ · arm64 · GPL-3.0 · root not required</p>
+      <h1>A real <span class="accent">Ubuntu</span> terminal.<br>Your AI coding team.</h1>
+      <p class="lead">Attc Code boots a real <strong>Ubuntu 24.04 arm64</strong> userland on your phone and launches opencode, Claude Code, Codex, Kimi and Antigravity in one tap. Say <strong>“Hey Attc”</strong> with the screen off and keep working.</p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/Attc-Config-Technician/Attc-Code/releases/latest">Download APK <span>5.20.0</span></a>
+        <a class="btn ghost" href="#fdroid">Install from F-Droid</a>
+      </div>
+      <p class="fineprint">Signed APK · Android 8.0+ · arm64 · no root</p>
+    </div>
+    <div class="hero-media">
+      <video controls autoplay muted loop playsinline preload="metadata" poster="assets/poster.jpg">
+        <source src="assets/attc-code-ad.mp4" type="video/mp4">
+        Your browser does not support the video tag.
+      </video>
+      <div class="video-caption">52-second demo · 720p</div>
+    </div>
+  </section>
+
+  <section class="strip" aria-label="Supported CLIs">
+    <span>opencode</span><i></i><span>Claude Code</span><i></i><span>Codex</span><i></i><span>Kimi Code</span><i></i><span>Antigravity</span><i></i><span>Terminal</span>
+  </section>
+
+  <section id="features" class="section">
+    <div class="section-head">
+      <p class="eyebrow">Why Attc Code?</p>
+      <h2>Not a terminal app. A portable development environment.</h2>
+    </div>
+    <div class="grid">
+      <article class="card">
+        <div class="ico">▣</div>
+        <h3>Real Ubuntu 24.04</h3>
+        <p>An arm64 userland running on proot. apt, Python, Node, Git and compilers are real binaries — no emulator layer.</p>
+      </article>
+      <article class="card">
+        <div class="ico">⌘</div>
+        <h3>One tap to your agent</h3>
+        <p>Choose opencode, Claude Code, Antigravity, Codex, Kimi or a plain terminal on every cold start. Warm sessions resume where you left off.</p>
+      </article>
+      <article class="card">
+        <div class="ico">◉</div>
+        <h3>Screen-off voice commands</h3>
+        <p>“Hey Attc” is matched fully offline with a personal MFCC/DTW model. Your Turkish sentence is transcribed into the active CLI.</p>
+      </article>
+      <article class="card">
+        <div class="ico">⇄</div>
+        <h3>Phone control bridge</h3>
+        <p>With Shizuku, the bundled <code>attc-ctl</code> helper lets an agent open apps, play media, tap and take screenshots.</p>
+      </article>
+      <article class="card">
+        <div class="ico">⌁</div>
+        <h3>Made for thumbs</h3>
+        <p>Extra key row, pinch-to-zoom, text selection, clipboard, file attachments and session switching — all one-handed.</p>
+      </article>
+      <article class="card">
+        <div class="ico">◎</div>
+        <h3>Battery and network aware</h3>
+        <p>Partial wake lock only while listening, optional Wi-Fi lock, battery exemption and automatic quota reset.</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="architecture" class="section architecture">
+    <div class="section-head">
+      <p class="eyebrow">Architecture</p>
+      <h2>Android shell, real Linux inside.</h2>
+    </div>
+    <figure class="arch-figure">
+      <img src="assets/architecture.svg" alt="Attc Code architecture: Android terminal service, proot and loader, Ubuntu 24.04 arm64 root filesystem, and the AI coding CLIs">
+    </figure>
+    <div class="grid">
+      <article class="card">
+        <div class="ico">◧</div>
+        <h3>No root, no emulator</h3>
+        <p>proot translates syscalls with ptrace and runs from <code>nativeLibraryDir</code>, so Android's W^X rule is respected. The guest shares the Android kernel.</p>
+      </article>
+      <article class="card">
+        <div class="ico">▤</div>
+        <h3>Real root filesystem</h3>
+        <p>Ubuntu 24.04 arm64 lives in app-private storage. <code>apt</code>, Python, Node, Git and compilers are real arm64 binaries, and <code>/sdcard</code> is bind-mounted in.</p>
+      </article>
+      <article class="card">
+        <div class="ico">◈</div>
+        <h3>One session, many agents</h3>
+        <p>A foreground service owns the PTY and the session. Pick opencode, Claude Code, Codex, Kimi or Antigravity at cold start; the working directory and model are kept warm.</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="voice" class="section voice">
+    <div class="voice-copy">
+      <p class="eyebrow">Siri-like, but in your own voice</p>
+      <h2>“Hey Attc” → listen → transcribe → run in the selected CLI.</h2>
+      <p>The wake word needs no cloud key. A personal MFCC/DTW model is built from three recordings on the phone; you choose the phrase and language model. After the wake word, Google speech recognition (tr-TR) turns your sentence into text and sends it to the CLI and model you last used.</p>
+      <ul class="checks">
+        <li>Choose the phrase in Settings: presets or custom text.</li>
+        <li>Works with the screen off and locked; starts automatically after boot.</li>
+        <li>Microphone permission is requested the first time; voice is off by default.</li>
+        <li>Requests such as “Open YouTube Music and play this song” go to the <code>attc-ctl</code> bridge.</li>
+      </ul>
+    </div>
+    <div class="voice-shot">
+      <img src="assets/screenshot-settings.png" alt="Attc Code settings: voice assistant, wake phrase and CLI selection">
+    </div>
+  </section>
+
+  <section id="screens" class="section">
+    <div class="section-head">
+      <p class="eyebrow">Screens</p>
+      <h2>Dark, focused, one-handed.</h2>
+    </div>
+    <div class="shots">
+      <figure>
+        <img src="assets/screenshot-chooser.png" alt="CLI chooser">
+        <figcaption>Pick a CLI on every cold start</figcaption>
+      </figure>
+      <figure>
+        <img src="assets/screenshot-settings.png" alt="Settings and voice assistant">
+        <figcaption>Voice assistant, wake phrase and safety settings</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="install" class="section install">
+    <div class="section-head">
+      <p class="eyebrow">Install</p>
+      <h2>Running in three steps.</h2>
+    </div>
+    <ol class="steps">
+      <li>
+        <span>01</span>
+        <h3>Get the APK</h3>
+        <p>Download the signed APK from GitHub Releases, or add the Attc Code F-Droid repository below. Android 8.0+ and arm64 are required.</p>
+      </li>
+      <li>
+        <span>02</span>
+        <h3>Open and choose a CLI</h3>
+        <p>The first launch prepares the Ubuntu root filesystem. With a connection, your chosen CLI is installed automatically.</p>
+      </li>
+      <li>
+        <span>03</span>
+        <h3>Enable voice (optional)</h3>
+        <p>Settings → Voice assistant → microphone permission → record “Hey Attc” three times. Then pick your wake phrase and battery exemption.</p>
+      </li>
+    </ol>
+    <div class="note">
+      <strong>Shizuku is optional.</strong> The terminal and CLIs work without it. Install Shizuku and grant Attc Code access only if you want app, media and tap control.
+    </div>
+  </section>
+
+  <section id="fdroid" class="section fdroid">
+    <div>
+      <p class="eyebrow">F-Droid</p>
+      <h2>Install and update from F-Droid.</h2>
+      <p>Add the Attc Code repository to the F-Droid client once. Updates arrive through F-Droid, and the APK signing key stays the same.</p>
+      <div class="badges">
+        <span class="badge">Signed repository</span>
+        <span class="badge">arm64</span>
+        <span class="badge muted">F-Droid 2.x</span>
+      </div>
+      <p style="margin-top:22px"><a class="btn primary" href="fdroid/">Repository setup →</a></p>
+    </div>
+  </section>
+
+  <section id="faq" class="section faq">
+    <div class="section-head">
+      <p class="eyebrow">FAQ</p>
+      <h2>Good to know.</h2>
+    </div>
+    <div class="faq-list">
+      <details>
+        <summary>Do I need root?</summary>
+        <p>No. Attc Code runs as a normal Android app. Shizuku is optional and only needed for phone control.</p>
+      </details>
+      <details>
+        <summary>Do I need Termux?</summary>
+        <p>No. Attc Code is standalone and ships its own terminal, proot and Ubuntu root filesystem.</p>
+      </details>
+      <details>
+        <summary>Which devices are supported?</summary>
+        <p>Android 8.0+ on arm64 phones and tablets.</p>
+      </details>
+      <details>
+        <summary>Is Ubuntu real?</summary>
+        <p>Yes: a real arm64 Ubuntu 24.04 userland. It shares the Android kernel, so it is not a virtual machine.</p>
+      </details>
+      <details>
+        <summary>Does it need internet?</summary>
+        <p>The first launch downloads the Ubuntu base and your chosen CLI. AI CLIs need internet for their APIs. The wake word works offline.</p>
+      </details>
+      <details>
+        <summary>What does Shizuku add?</summary>
+        <p>App launching, media control, taps and screenshots through <code>attc-ctl</code>. Without it, the terminal and CLIs still work.</p>
+      </details>
+      <details>
+        <summary>Where does voice data go?</summary>
+        <p>Wake-word samples and matching stay on the device. Speech recognition may use the device's Google speech service.</p>
+      </details>
+      <details>
+        <summary>How do updates work?</summary>
+        <p>Install the latest APK or update through the Attc Code F-Droid repository. Your Ubuntu environment and sessions are preserved.</p>
+      </details>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="foot-brand">
+    <img src="assets/logo.svg" alt="" width="28" height="28">
+    <span>Attc Code</span>
+  </div>
+  <p>A real Ubuntu terminal and AI coding agents on Android. No root.</p>
+  <div class="foot-links">
+    <a href="https://github.com/Attc-Config-Technician/Attc-Code">GitHub</a>
+    <a href="https://github.com/Attc-Config-Technician/Attc-Code/releases">Releases</a>
+    <a href="fdroid/">F-Droid</a>
+    <a href="https://github.com/Attc-Config-Technician/Attc-Code/blob/main/LICENSE">GPL-3.0</a>
+  </div>
+  <p class="small">Ubuntu is a trademark of Canonical Ltd. Claude, OpenAI, Moonshot and Google names belong to their respective owners. This project is independent.</p>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>
