@@ -1,10 +1,12 @@
 package com.attc.opencode;
 
+import android.animation.ObjectAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.NotificationManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -35,6 +37,7 @@ import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.Menu;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -46,6 +49,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
+import android.widget.PopupMenu;
 import android.widget.ProgressBar;
 import android.widget.SeekBar;
 import android.widget.ScrollView;
@@ -71,6 +75,7 @@ public final class MainActivity extends Activity implements Hub.Listener {
     private static final int REQ_VPN = 4711;
     private static final int REQ_FILE = 4712;
     private static final int REQ_MEDIA = 4713;
+    private static final int REQ_CAMERA = 4715;
     private static final int REQ_VOICE_MIC = 4714;
     private static final String PERM_RECORD_AUDIO = "android.permission.RECORD_AUDIO";
     private static final String[] VOICE_CLIS =
@@ -103,9 +108,17 @@ public final class MainActivity extends Activity implements Hub.Listener {
     private TextView altKey;
     private TextView shiftKey;
     private FrameLayout stage;
+    private LinearLayout chatList;
     private LinearLayout selectionBar;
     private LinearLayout textInputRow;
     private EditText textInput;
+    private TextView modelText;
+    private Uri cameraTargetUri;
+    private Uri pendingAttach;
+    private String lastUserText;
+    private TextView attachPreview;
+    private boolean chatAwaitingAi;
+    private LinearLayout typingIndicator;
     private TextView shizukuRow;
     private CheckBox fakeVpnToggle;
     private TextView fakeVpnIpText;
@@ -159,11 +172,13 @@ public final class MainActivity extends Activity implements Hub.Listener {
         }
         Hub.addListener(this);
         stage.post(this::maybeShowStartScreen);
+        applyUiTheme();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        applyUiTheme();
         if (Hub.buffer != null) {
             terminal.setBuffer(Hub.buffer);
         }
@@ -195,8 +210,22 @@ public final class MainActivity extends Activity implements Hub.Listener {
         terminal.setModifierListener(this::paintModifiers);
         int pad = dp(10);
         terminal.setPadding(pad, dp(8), pad, dp(8));
+        terminal.setVisibility(View.GONE);
+        chatList = new LinearLayout(this);
+        chatList.setOrientation(LinearLayout.VERTICAL);
+        chatList.setBackgroundColor(0xFF0B0F14);
+        chatList.setVisibility(View.GONE);
+        stage.addView(chatList, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         stage.addView(terminal, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        typingIndicator = new LinearLayout(this);
+        typingIndicator.setOrientation(LinearLayout.HORIZONTAL);
+        typingIndicator.setGravity(Gravity.CENTER);
+        typingIndicator.setPadding(dp(4), dp(18), dp(4), dp(18));
+        typingIndicator.setVisibility(View.GONE);
+        chatList.addView(typingIndicator, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         retry = new Button(this);
         retry.setText("Retry");
@@ -235,9 +264,34 @@ public final class MainActivity extends Activity implements Hub.Listener {
             }
         }));
 
+        attachPreview = new LinearLayout(this);
+        attachPreview.setOrientation(LinearLayout.HORIZONTAL);
+        attachPreview.setBackgroundColor(0xFF121A24);
+        attachPreview.setVisibility(View.GONE);
+        TextView previewLabel = new TextView(this);
+        previewLabel.setText("\uD83D\uDCE6 Photo ou fichier attaché");
+        previewLabel.setTextColor(0xFF9FB0BF);
+        previewLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        previewLabel.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        attachPreview.addView(previewLabel);
+        TextView previewCancel = new TextView(this);
+        previewCancel.setText("\u2715");
+        previewCancel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        previewCancel.setTextColor(0xFF9FB0BF);
+        previewCancel.setPadding(dp(12), 0, 0, 0);
+        previewCancel.setOnClickListener(v -> {
+            pendingAttach = null;
+            hideAttachPreview();
+        });
+        attachPreview.addView(previewCancel);
+        LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        previewParams.bottomMargin = dp(6);
+        root.addView(attachPreview, previewParams);
+
         textInputRow = buildTextInputRow();
         root.addView(textInputRow);
-        root.addView(buildExtraKeys());
         buildCliDrawer();
 
         setContentView(root);
@@ -320,22 +374,38 @@ public final class MainActivity extends Activity implements Hub.Listener {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setBackgroundColor(0xFF0E141C);
-        row.setPadding(dp(6), dp(5), dp(6), dp(5));
-        row.setVisibility(View.GONE);
+        row.setPadding(dp(6), dp(10), dp(6), dp(10));
+        row.setVisibility(View.VISIBLE);
+
+        // Share tray trigger: photo / gallery / file / video, through the
+        // system pickers. The chosen attachment is staged and sent together
+        // with the next chat message (see sendChat).
+        TextView plus = new TextView(this);
+        plus.setText("\uD83D\uDCE6");
+        plus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        plus.setTextColor(0xFF9FB0BF);
+        plus.setGravity(Gravity.CENTER);
+        plus.setPadding(dp(12), dp(10), dp(12), dp(10));
+        plus.setOnClickListener(v -> showShareMenu(v));
+        row.addView(plus, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         textInput = new EditText(this);
-        textInput.setSingleLine(true);
-        textInput.setHint("Type here, Enter sends");
+        textInput.setSingleLine(false);
+        textInput.setHint("Écris ton message...");
+        String chatSizeKey = prefs.getString("text_size", "medium");
+        int chatSp = "small".equals(chatSizeKey) ? 14
+                : "large".equals(chatSizeKey) ? 18 : 16;
+        textInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, chatSp);
         textInput.setHintTextColor(0xFF6C7A88);
         textInput.setTextColor(0xFFE6EDF3);
-        textInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         textInput.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
                 | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        textInput.setImeOptions(EditorInfo.IME_ACTION_SEND
-                | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        textInput.setImeOptions(EditorInfo.IME_ACTION_SEND);
         textInput.setBackgroundColor(0xFF1B2430);
-        textInput.setPadding(dp(10), dp(6), dp(10), dp(6));
+        textInput.setPadding(dp(12), dp(12), dp(12), dp(12));
         LinearLayout.LayoutParams inputParams = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         inputParams.setMargins(0, 0, dp(6), 0);
@@ -347,38 +417,270 @@ public final class MainActivity extends Activity implements Hub.Listener {
                     || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
                     && event.getAction() == KeyEvent.ACTION_DOWN);
             if (send) {
-                commitTextInput();
-                return true;
-            }
-            return false;
-        });
-        textInput.setOnKeyListener((v, keyCode, event) -> {
-            if (keyCode == KeyEvent.KEYCODE_ENTER && event.getAction() == KeyEvent.ACTION_DOWN) {
-                commitTextInput();
+                sendChat();
                 return true;
             }
             return false;
         });
 
         TextView send = new TextView(this);
-        send.setText("SEND");
-        send.setTextColor(0xFF9FD8FF);
-        send.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        send.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        send.setText("\u2192");
+        send.setTextColor(0xFF04120C);
+        send.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        send.setTypeface(Typeface.DEFAULT_BOLD);
         send.setGravity(Gravity.CENTER);
-        send.setPadding(dp(10), dp(8), dp(10), dp(8));
-        send.setOnClickListener(v -> commitTextInput());
+        GradientDrawable sendBg = new GradientDrawable();
+        sendBg.setColor(0xFF00E5A0);
+        sendBg.setCornerRadius(dp(24));
+        send.setBackground(sendBg);
+        send.setPadding(dp(14), dp(12), dp(14), dp(12));
+        send.setOnClickListener(v -> sendChat());
         row.addView(send);
-
-        TextView close = new TextView(this);
-        close.setText("×");
-        close.setTextColor(0xFF9FB0BF);
-        close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-        close.setGravity(Gravity.CENTER);
-        close.setPadding(dp(10), dp(4), dp(10), dp(4));
-        close.setOnClickListener(v -> hideTextInput());
-        row.addView(close);
         return row;
+    }
+
+    // ------------------------------------------------------------ chat send
+
+    /** Sends the typed chat message, then the staged attachment if any. */
+    private void sendChat() {
+        String text = textInput == null ? "" : textInput.getText().toString().trim();
+        Uri uri = pendingAttach;
+        pendingAttach = null;
+        hideAttachPreview();
+        if (textInput != null) {
+            textInput.setText("");
+            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.hideSoftInputFromWindow(textInput.getWindowToken, 0);
+            }
+        }
+        chatAwaitingAi = true;
+        lastUserText = text;
+        chatAddBubble(true, text, uri);
+        showTyping();
+        if (!text.isEmpty()) {
+            terminal.sendRaw(text + "\r");
+        }
+        if (uri != null) {
+            // Attachment: paste the resolved path and submit the prompt.
+            attach(uri);
+            terminal.sendRaw("\r");
+        }
+    }
+
+    /** Renders one chat bubble. User bubbles align right, AI left. */
+    private void chatAddBubble(boolean fromUser, String text, Uri attach) {
+        if (chatList == null) {
+            return;
+        }
+        chatList.setVisibility(View.VISIBLE);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setGravity(fromUser ? Gravity.BOTTOM : Gravity.TOP);
+        LinearLayout bubble = new LinearLayout(this);
+        bubble.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bubble.setLayoutParams(bp);
+        bubble.setGravity(fromUser ? Gravity.END : Gravity.START);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(18));
+        bg.setColor(fromUser ? 0xFF2563EB : 0xFF232733);
+        bubble.setBackground(bg);
+        bubble.setPadding(dp(14), dp(12), dp(14), dp(12));
+        TextView tv = new TextView(this);
+        String body = text == null ? "" : text;
+        if (attach != null) {
+            String name = displayName(attach);
+            body = (body.isEmpty() ? "" : body) + "\n\uD83D\uDCE6 " + (name == null ? "file" : name);
+        }
+        tv.setText(body);
+        tv.setTextColor(0xFFFFFFFF);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        bubble.addView(tv);
+        row.addView(bubble);
+        chatList.addView(row);
+        chatList.post(() -> chatList.scrollTo(0, chatList.getHeight()));
+    }
+
+    /** Renders the AI answer bubble from the latest visible terminal text. */
+    private void chatAddAi(String text) {
+        if (chatList == null) {
+            return;
+        }
+        chatList.setVisibility(View.VISIBLE);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setGravity(Gravity.TOP);
+        LinearLayout bubble = new LinearLayout(this);
+        bubble.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bubble.setLayoutParams(bp);
+        bubble.setGravity(Gravity.START);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(18));
+        bg.setColor(0xFF232733);
+        bubble.setBackground(bg);
+        bubble.setPadding(dp(14), dp(12), dp(14), dp(12));
+        String raw = text == null ? "" : text;
+        android.text.SpannableString sp = new android.text.SpannableString(raw);
+        int len = raw.length();
+        int idx = 0;
+        while (idx < len) {
+            int open = raw.indexOf("**", idx);
+            if (open < 0) {
+                break;
+            }
+            int close = raw.indexOf("**", open + 2);
+            if (close < 0) {
+                break;
+            }
+            sp.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                    open, close + 2, android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+            idx = close + 2;
+        }
+        TextView tv = new TextView(this);
+        tv.setText(sp, android.widget.TextView.BufferType.SPANNABLE);
+        tv.setTextColor(0xFFFFFFFF);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        bubble.addView(tv);
+
+        TextView codeView = null;
+        StringBuilder code = new StringBuilder();
+        boolean inCode = false;
+        for (String line : raw.split("\n")) {
+            String t = line.trim();
+            if (t.startsWith("```")) {
+                if (inCode) {
+                    inCode = false;
+                    if (codeView != null) {
+                        codeView.setText(code.toString().trim());
+                        addCopyButton(bubble, code.toString());
+                        codeView = null;
+                    }
+                } else {
+                    inCode = true;
+                    code.setLength(0);
+                    codeView = new TextView(this);
+                    codeView.setTypeface(android.graphics.Typeface.MONOSPACE);
+                    GradientDrawable codeBg = new GradientDrawable();
+                    codeBg.setColor(0xFF0E141C);
+                    codeBg.setCornerRadius(dp(10));
+                    codeView.setBackground(codeBg);
+                    codeView.setPadding(dp(10), dp(10), dp(10), dp(10));
+                    codeView.setTextColor(0xFFE6EDF3);
+                    codeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                    codeView.setLayoutParams(new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                    bubble.addView(codeView);
+                }
+                continue;
+            }
+            if (inCode) {
+                code.append(line).append("\n");
+            }
+        }
+        if (inCode && codeView != null) {
+            codeView.setText(code.toString().trim());
+            addCopyButton(bubble, code.toString());
+        }
+
+        TextView copy = new TextView(this);
+        copy.setText("Copier");
+        copy.setTextColor(0xFF00E5A0);
+        copy.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        copy.setPadding(dp(0), dp(8), dp(0), dp(0));
+        copy.setOnClickListener(v -> copyToClipboard(raw));
+        bubble.addView(copy);
+
+        TextView regen = new TextView(this);
+        regen.setText("Régénérer");
+        regen.setTextColor(0xFF00E5A0);
+        regen.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        regen.setPadding(dp(0), dp(8), dp(0), 0);
+        regen.setOnClickListener(v -> resendLast());
+        bubble.addView(regen);
+
+        row.addView(bubble);
+        chatList.addView(row);
+        chatList.post(() -> chatList.scrollTo(0, chatList.getHeight()));
+    }
+
+    private void addCopyButton(LinearLayout parent, String code) {
+        TextView copy = new TextView(this);
+        copy.setText("Copier");
+        copy.setTextColor(0xFF00E5A0);
+        copy.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        copy.setPadding(dp(0), dp(8), dp(0), dp(0));
+        copy.setOnClickListener(v -> {
+            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(ClipData.newPlainText("attc-code", code));
+            }
+        });
+        parent.addView(copy);
+    }
+
+    private void copyToClipboard(String text) {
+        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (cm != null) {
+            cm.setPrimaryClip(ClipData.newPlainText("attc-code", text));
+        }
+    }
+
+    /** Re-sends the last user prompt (Régénérer button in the AI bubble). */
+    private void resendLast() {
+        if (lastUserText == null || lastUserText.isEmpty()) {
+            return;
+        }
+        chatAwaitingAi = true;
+        showTyping();
+        terminal.sendRaw(lastUserText + "\r");
+    }
+
+    /** + button popup: photo / gallery / file / video. */
+    private void showShareMenu(TextView anchor) {
+        PopupMenu menu = new PopupMenu(this, anchor);
+        menu.getMenu().add(Menu.NONE, 0, 0, "Prendre une photo");
+        menu.getMenu().add(Menu.NONE, 1, 0, "Envoyer une photo de la galerie");
+        menu.getMenu().add(Menu.NONE, 2, 0, "Envoyer un fichier");
+        menu.getMenu().add(Menu.NONE, 3, 0, "Envoyer une vidéo");
+        menu.setOnMenuItemClickListener(item -> {
+            int id = item.getItemId();
+            if (id == 0) { takePicture(); return true; }
+            if (id == 1) { pickMedia(); return true; }
+            if (id == 2) { pickFile(); return true; }
+            if (id == 3) { pickVideo(); return true; }
+            return false;
+        });
+        menu.show();
+    }
+
+    private void takePicture() {
+        try {
+            String name = "attc-" + System.currentTimeMillis() + ".jpg";
+            File out = new File(getCacheDir(), name);
+            ContentValues cv = new ContentValues();
+            cv.put(MediaStore.Images.Media.DISPLAY_NAME, name);
+            cv.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+            cv.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Attc/");
+            Uri uri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
+            if (uri == null) { toast("Camera failed"); return; }
+            cameraTargetUri = uri;
+            Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+            i.putExtra(MediaStore.EXTRA_OUTPUT, uri);
+            startActivityForResult(i, REQ_CAMERA);
+        } catch (Exception e) { toast("Camera failed: " + e.getMessage()); }
+    }
+
+    private void pickVideo() {
+        Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("video/*");
+        i.putExtra(Intent.EXTRA_LOCAL_ONLY, true);
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try { startActivityForResult(i, REQ_MEDIA); } catch (Exception e) { toast("No video picker found"); }
     }
 
     /** Termux-style text-input mode, toggled by swiping the extra-keys row. */
@@ -587,14 +889,13 @@ public final class MainActivity extends Activity implements Hub.Listener {
         bar.setBackgroundColor(0xFF111823);
         bar.setPadding(dp(14), dp(10), dp(8), dp(10));
 
-        bar.addView(barButton("\u2630", v -> openCliDrawer()));
-
-        dot = new TextView(this);
-        dot.setText("\u25CF");
-        dot.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        dot.setTextColor(0xFFE5C07B);
-        bar.addView(dot, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView menu = new TextView(this);
+        menu.setText("\u2630");
+        menu.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        menu.setTextColor(0xFFE6EDF3);
+        menu.setPadding(dp(10), dp(6), dp(10), dp(6));
+        menu.setOnClickListener(v -> openCliDrawer());
+        bar.addView(menu);
 
         LinearLayout titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
@@ -606,9 +907,18 @@ public final class MainActivity extends Activity implements Hub.Listener {
         TextView title = new TextView(this);
         title.setText("Attc Code");
         title.setTextColor(0xFFE6EDF3);
-        title.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
         titles.addView(title);
+
+        modelText = new TextView(this);
+        modelText.setText(currentModelLabel());
+        modelText.setTextColor(0xFF7D8B99);
+        modelText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        modelText.setSingleLine(true);
+        modelText.setEllipsize(TextUtils.TruncateAt.END);
+        modelText.setOnClickListener(v -> openModelMenu());
+        titles.addView(modelText);
 
         statusText = new TextView(this);
         statusText.setText("Starting...");
@@ -618,14 +928,48 @@ public final class MainActivity extends Activity implements Hub.Listener {
         statusText.setEllipsize(TextUtils.TruncateAt.END);
         titles.addView(statusText);
 
-        bar.addView(barButton("\uD83D\uDCCE", v -> pickFile()));
-        bar.addView(barButton("\uD83D\uDDBC", v -> pickMedia()));
-        bar.addView(barButton("\uD83D\uDDC2", v -> showPanel()));
-        bar.addView(barButton("\u2328", v -> terminal.focusAndShowKeyboard()));
-        bar.addView(barButton("\u2699", v -> showSettings()));
+        bar.addView(barButton("+", v -> startNewChat()));
+        bar.addView(barButton("\u2699", v -> startActivity(new Intent(this, SettingsActivity.class))));
 
         return bar;
     }
+
+    private String currentModelLabel() {
+        return prefs.getString("model", "Flint 40B Free");
+    }
+
+    /** Model picker: every free Zen model the gateway can route to. */
+    private void openModelMenu() {
+        String[] models = {
+                "Big Pickle",
+                "DeepSeek V4.1 Flash Free",
+                "Flint 40B Free",
+                "Hy4 flash Free",
+                "Iceman Free",
+                "MiMo-V2.6-Flash Free",
+                "Nemotron 3.5 Lightning Free",
+                "Nemotron 3.5 Super VL Free",
+                "Seaglass Alpha Free",
+                "Tidepool Alpha Free"
+        };
+        PopupMenu menu = new PopupMenu(this, modelText);
+        for (int i = 0; i < models.length; i++) {
+            final int index = i;
+            menu.getMenu().add(Menu.NONE, index, 0, models[index]);
+        }
+        menu.setOnMenuItemClickListener(item -> {
+            int id = item.getItemId();
+            if (id >= 0 && id < models.length) {
+                prefs.edit().putString("model", models[id]).apply();
+                if (modelText != null) {
+                    modelText.setText("\u25BC " + models[id]);
+                }
+            }
+            return true;
+        });
+        menu.show();
+        }
+
 
     private TextView barButton(String label, View.OnClickListener click) {
         TextView b = new TextView(this);
@@ -692,6 +1036,15 @@ public final class MainActivity extends Activity implements Hub.Listener {
         scroll.addView(cliDrawerList);
         drawer.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        TextView viewTerminal = new TextView(this);
+        viewTerminal.setText("Voir le terminal");
+        viewTerminal.setTextColor(0xFF7D8B99);
+        viewTerminal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        viewTerminal.setPadding(dp(10), dp(12), dp(10), dp(10));
+        viewTerminal.setOnClickListener(v -> showTerminal());
+        drawer.addView(viewTerminal, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
     private void openCliDrawer() {
@@ -860,7 +1213,16 @@ public final class MainActivity extends Activity implements Hub.Listener {
 
     @Override
     public void onOutput() {
-        runOnUiThread(this::refresh);
+        runOnUiThread(() -> {
+            if (chatAwaitingAi) {
+                chatAwaitingAi = false;
+                hideTyping();
+                if (Hub.buffer != null) {
+                    chatAddAi(Hub.buffer.text(0, 0, Hub.buffer.rows(), Hub.buffer.cols(), 0));
+                }
+            }
+            refresh();
+        });
     }
 
     private void refresh() {
@@ -1463,6 +1825,17 @@ public final class MainActivity extends Activity implements Hub.Listener {
                     Uri.parse("package:" + getPackageName())));
         } catch (Exception e) {
             Toast.makeText(this, "App settings not available", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /** Applies the dark/light theme from the user preference. */
+    private void applyUiTheme() {
+        boolean light = "light".equals(prefs.getString("ui_theme", "dark"));
+        int bg = light ? Color.parseColor("#F7F9FC") : Color.parseColor("#0B0F14");
+        try {
+            getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(bg));
+            getWindow().setStatusBarColor(bg);
+        } catch (Exception ignored) {
         }
     }
 
@@ -2201,9 +2574,18 @@ public final class MainActivity extends Activity implements Hub.Listener {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_CAMERA) {
+            if (resultCode == RESULT_OK && cameraTargetUri != null) {
+                pendingAttach = cameraTargetUri;
+                showAttachPreview(pendingAttach);
+            }
+            cameraTargetUri = null;
+            return;
+        }
         if (requestCode == REQ_FILE || requestCode == REQ_MEDIA) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
-                attach(data.getData());
+                pendingAttach = data.getData();
+                showAttachPreview(pendingAttach);
             }
             return;
         }
@@ -2850,6 +3232,22 @@ public final class MainActivity extends Activity implements Hub.Listener {
         return card;
     }
 
+    private void startNewChat() {
+        String cli = (Hub.activeCli == null || Hub.activeCli.isEmpty())
+                ? (Hub.session != null ? Hub.session.cli() : "opencode") : Hub.activeCli;
+        startCli(cli, false);
+    }
+
+    /** Dev escape hatch: bring the raw terminal back over the chat UI. */
+    private void showTerminal() {
+        terminal.setVisibility(View.VISIBLE);
+        terminal.requestFocus();
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null) {
+            imm.showSoftInput(terminal, InputMethodManager.SHOW_IMPLICIT);
+        }
+    }
+
     private void startCli(String cli) {
         startCli(cli, true);
     }
@@ -2878,6 +3276,7 @@ public final class MainActivity extends Activity implements Hub.Listener {
         Hub.cliActive = true;
         statusText.setText("Starting " + SessionStore.label(cli) + "...");
         Hub.setStatus("Starting " + SessionStore.label(cli) + "...");
+        chatReset();
         Intent i = new Intent(this, TerminalService.class)
                 .setAction(TerminalService.ACTION_START)
                 .putExtra(TerminalService.EXTRA_CLI, cli);
@@ -2887,7 +3286,13 @@ public final class MainActivity extends Activity implements Hub.Listener {
             startService(i);
         }
         if (showKeyboard) {
-            terminal.focusAndShowKeyboard();
+            // Chat mode: the soft keyboard belongs to the chat input, never to
+            // the (hidden) terminal view.
+            textInput.requestFocus();
+            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.showSoftInput(textInput, InputMethodManager.SHOW_IMPLICIT);
+            }
         }
     }
 

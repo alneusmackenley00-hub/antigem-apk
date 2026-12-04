@@ -51,6 +51,17 @@ final class SessionStore {
         }
     }
 
+    static synchronized void clear() {
+        try {
+            new File(Setup.STORAGE_DIR).mkdirs();
+            FileOutputStream out = new FileOutputStream(FILE);
+            out.write(new JSONArray().toString().getBytes(StandardCharsets.UTF_8));
+            out.close();
+        } catch (Exception e) {
+            Logger.i("sessions: clear failed " + e);
+        }
+    }
+
     static synchronized List<Entry> list() {
         List<Entry> out = new ArrayList<>();
         JSONArray array = read();
