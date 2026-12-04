@@ -6,6 +6,7 @@ import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.CheckBox;
@@ -58,7 +59,7 @@ public class SettingsActivity extends Activity {
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(View.GRAVITY_CENTER_VERTICAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(16), dp(14), dp(16), dp(10));
 
         TextView title = new TextView(this);
@@ -116,10 +117,7 @@ public class SettingsActivity extends Activity {
         voice.setTextColor(0xFFE6EDF3);
         voice.setOnCheckedChangeListener((v, checked) -> setVoiceEnabled(checked));
         content.addView(voice);
-        content.addView(row("Microphone", v ->
-                VoiceEngine.hasPermission(this)
-                        ? "Accordé"
-                        : "Non accordé"));
+        content.addView(row("Microphone: " + (VoiceEngine.hasPermission(this) ? "Accordé" : "Non accordé"), null));
 
         addSection("Réseau");
         CheckBox fakeIp = new CheckBox(this);
@@ -133,8 +131,7 @@ public class SettingsActivity extends Activity {
                             : FakeVpnService.ACTION_STOP));
         });
         content.addView(fakeIp);
-        content.addView(row("Adresse IP simulée", v ->
-                VpnState.getSimulatedIp(this)));
+        content.addView(row("Adresse IP simulée: " + VpnState.getSimulatedIp(this), null));
 
         addSection("Mises à jour");
         content.addView(row("Vérifier la version", v -> checkUpdates()));

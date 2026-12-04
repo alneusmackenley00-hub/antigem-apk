@@ -116,7 +116,7 @@ public final class MainActivity extends Activity implements Hub.Listener {
     private Uri cameraTargetUri;
     private Uri pendingAttach;
     private String lastUserText;
-    private TextView attachPreview;
+    private LinearLayout attachPreview;
     private boolean chatAwaitingAi;
     private LinearLayout typingIndicator;
     private TextView shizukuRow;
@@ -451,7 +451,7 @@ public final class MainActivity extends Activity implements Hub.Listener {
             textInput.setText("");
             InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
             if (imm != null) {
-                imm.hideSoftInputFromWindow(textInput.getWindowToken, 0);
+                imm.hideSoftInputFromWindow(textInput.getWindowToken(), 0);
             }
         }
         chatAwaitingAi = true;
@@ -639,8 +639,54 @@ public final class MainActivity extends Activity implements Hub.Listener {
         terminal.sendRaw(lastUserText + "\r");
     }
 
+    private void showTyping() {
+        if (typingIndicator != null) {
+            typingIndicator.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void hideTyping() {
+        if (typingIndicator != null) {
+            typingIndicator.setVisibility(View.GONE);
+        }
+    }
+
+    private void hideAttachPreview() {
+        if (attachPreview != null) {
+            attachPreview.setVisibility(View.GONE);
+        }
+    }
+
+    private void showAttachPreview(Uri uri) {
+        if (attachPreview == null) {
+            return;
+        }
+        if (attachPreview.getChildCount() > 0 && attachPreview.getChildAt(0) instanceof TextView) {
+            String name = uri == null ? null : displayName(uri);
+            ((TextView) attachPreview.getChildAt(0)).setText(
+                    "\uD83D\uDCE6 " + (name == null ? "Pièce jointe" : name));
+        }
+        attachPreview.setVisibility(View.VISIBLE);
+    }
+
+    private void chatReset() {
+        chatAwaitingAi = false;
+        hideTyping();
+        pendingAttach = null;
+        lastUserText = null;
+        hideAttachPreview();
+        if (chatList != null) {
+            chatList.removeAllViews();
+            if (typingIndicator != null) {
+                chatList.addView(typingIndicator, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                typingIndicator.setVisibility(View.GONE);
+            }
+        }
+    }
+
     /** + button popup: photo / gallery / file / video. */
-    private void showShareMenu(TextView anchor) {
+    private void showShareMenu(View anchor) {
         PopupMenu menu = new PopupMenu(this, anchor);
         menu.getMenu().add(Menu.NONE, 0, 0, "Prendre une photo");
         menu.getMenu().add(Menu.NONE, 1, 0, "Envoyer une photo de la galerie");
